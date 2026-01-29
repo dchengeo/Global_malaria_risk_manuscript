@@ -1,0 +1,68 @@
+// Define the Region of Interest (ROI)
+var ROI = ee.FeatureCollection("projects/ee-tonychancd/assets/Affected_countries_V2");
+
+var batch = require('users/fitoprincipe/geetools:batch');
+
+// Define the full date range
+var startYear = 2001;
+var endYear = 2024;
+
+// Iterate through each year
+for (var y = startYear; y <= endYear; y++) {
+  
+  // Create a sequence of months (1 to 12)
+  var monthSequence = ee.List.sequence(1, 12);
+
+  // Map over the months to create MONTHLY MULTI-BAND images
+  var monthlyCollection = ee.ImageCollection.fromImages(
+    monthSequence.map(function(m) {
+      var monthStart = ee.Date.fromYMD(y, m, 1);
+      var monthEnd = monthStart.advance(1, 'month');
+      var daysInMonth = monthEnd.difference(monthStart, 'day');
+      
+      // Create a sequence of days for this specific month
+      var daySequence = ee.List.sequence(0, daysInMonth.subtract(1));
+      
+      // Create a collection of daily images for this month
+      var dailyCollection = ee.ImageCollection.fromImages(
+        daySequence.map(function(d) {
+           var dayStart = monthStart.advance(d, 'day');
+           var dayEnd = dayStart.advance(1, 'day');
+           
+           return ee.ImageCollection("NASA/GLDAS/V021/NOAH/G025/T3H")
+             .filterDate(dayStart, dayEnd)
+             .select('Rainf_f_tavg')
+             .sum() // Sum of 3-hour rates for the day
+             .multiply(10800) // Convert to daily accumulation (mm)
+             .float()
+             .rename('precip') // Base name for the band
+             .set('system:time_start', dayStart.millis())
+             // Set the index to the day number (e.g., '01', '15')
+             // This ensures toBands() creates bands named '01_precip', '02_precip', etc.
+             .set('system:index', dayStart.format('dd')); 
+        })
+      );
+      
+      // Flatten the daily collection into a single image with ~30 bands
+      return dailyCollection.toBands()
+        .clip(ROI)
+        .set('system:time_start', monthStart.millis())
+        .set('formatted_date', monthStart.format('YYYY_MM'));
+    })
+  );
+
+  // Use Batch Export to schedule tasks for this year (12 images per year)
+  batch.Download.ImageCollection.toDrive(monthlyCollection, 'outputs', {
+    name: 'Precip_V2_{formatted_date}', // Output: Precip_V2_2001_01
+    scale: 1000, 
+    region: ROI,
+    maxPixels: 1e12,
+    crs: 'EPSG:4326',
+    type: 'float',
+    formatOptions: {
+      cloudOptimized: true
+    }
+  });
+  
+  print('Scheduled monthly multi-band tasks for year: ' + y);
+}

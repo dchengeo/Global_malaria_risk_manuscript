@@ -1,0 +1,86 @@
+/**** Start of imports. If edited, may not auto-convert in the playground. ****/
+var geometry = ee.FeatureCollection("projects/ee-tonychancd/assets/Affected_countries_V2");
+/***** End of imports. If edited, may not auto-convert in the playground. *****/
+// var palettes = require('users/gena/packages:palettes');
+
+var LandCoverVis = {
+  min: 1,
+  max: 17,
+  palette: [
+    '05450a', '086a10', '54a708', '78d203', '009900', 'c6b044', 'dcd159',
+    'dade48', 'fbff13', 'b6ff05', '27ff87', 'c24f44', 'a5a5a5', 'ff6d4c',
+    '69fff8', 'f9ffa4', 'FFC0CB'
+  ],
+};
+ 
+var LandCoverVisNew = {
+  min: 1,
+  max: 8,
+  palette: [
+    'green', 'teal', 'olive', 'yellow', 'red', 'white', 'silver', 'blue'
+  ],
+};
+
+var palette= ['green', 'lime', 'Moccasin', 'olive', 'yellow', 'red', 'white', 'silver', 'blue']
+var names = ['Natural Forest', 'Managed Forest', 'Shrublands/Grasslands', 'Wetlands', 'Croplands', 
+'Urban/Settlements','Snow/Ice', 'Barren','Water'];
+
+var threshold=0.5
+
+var LandCoverVisMerged = {
+  min: 1,
+  max: 9,
+  palette: palette
+};
+
+
+for (var i = 1; i < 25; i++) {
+  var year=i+2000;
+
+  var modisLC = ee.ImageCollection('MODIS/061/MCD12Q1').select('LC_Type1')
+  .filter(ee.Filter.date(String(year)+'-01-01', String(year)+'-12-31')).max()
+
+  var modisLC_reclassified=modisLC.remap({
+      from: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      to:  [1, 1, 1, 1, 1, 3, 3, 1, 1, 3, 4, 5, 6, 5, 7, 8, 9],
+      defaultValue: 30
+  })
+  
+
+  var forestloss = ee.Image('UMD/hansen/global_forest_change_2024_v1_12').select('lossyear').lte(i);
+  // Map.addLayer(forestloss, {min:0, max: 1, palette: ['black', 'red']}, 'forestloss');
+  
+  // var forestloss_count = forestloss.updateMask(forestloss).reduceResolution({reducer: ee.Reducer.count(), maxPixels: 1500 })
+  // .reproject('EPSG:4326', null, 250);
+
+  // var forestloss_count_mask=forestloss_count.gt((250/30)*(250/30)*threshold).unmask(0)
+
+  // var forestloss_masked=forestloss_count_mask.updateMask(forestloss_count_mask).multiply(2)
+  // var modisLC_reclassified_filled=forestloss_masked.unmask(modisLC_reclassified)
+  // // Map.addLayer(modisLC_reclassified_filled, LandCoverVisMerged, ''+String(year));
+  
+  // Map.addLayer(modisLC_reclassified_filled.reproject('EPSG:4326', null, 1000), LandCoverVisMerged, '1km '+String(year));
+  
+  // //V2
+  var modisLC_reclassified_V2=modisLC_reclassified.reproject('EPSG:4326', null, 1000)
+  var forestloss_count_V2 = forestloss.updateMask(forestloss).reduceResolution({reducer: ee.Reducer.count(), maxPixels: 1500 })
+  .reproject('EPSG:4326', null, 1000);
+  var forestloss_count_mask_V2=forestloss_count_V2.gt((1000/30)*(1000/30)*threshold).unmask(0)
+  var forestloss_masked_V2=forestloss_count_mask_V2.updateMask(forestloss_count_mask_V2).multiply(2)
+  var modisLC_reclassified_filled_V2=forestloss_masked_V2.unmask(modisLC_reclassified_V2)
+
+  // Map.addLayer(modisLC_reclassified_filled_V2, LandCoverVisMerged, '1km '+String(year));
+  Export.image.toDrive({
+    image: modisLC_reclassified_filled_V2,
+    scale: 1000,
+    description: 'Merged_LC_'+String(year),
+    maxPixels: 1e12,
+    region: geometry,
+    crs: 'EPSG:4326',
+  })
+}
+
+
+
+
+

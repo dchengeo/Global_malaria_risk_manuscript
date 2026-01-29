@@ -1,0 +1,192 @@
+/**
+ * GEE SCRIPT: Long-Term Temperature Downscaling (New Method)
+ * Period: 2001 - 2024
+ * Method: Topographic Correction + Bicubic Resampling
+ * Output: Daily Max and Min Temperature (1km)
+ * Export: 2 Files per Month (One for Max, One for Min) to avoid Drive size limits.
+ */
+
+// #############################################################################
+// 1. SETTINGS & INPUTS
+// #############################################################################
+
+var startYear = 2001;
+var endYear = 2024; // Range is inclusive
+
+// ROI: Region of Interest
+var ROI = ee.FeatureCollection("projects/ee-tonychancd/assets/Affected_countries_V2");
+
+// Assets
+var nasadem = ee.Image('NASA/NASADEM_HGT/001').select('elevation');
+var gldas = ee.ImageCollection("NASA/GLDAS/V021/NOAH/G025/T3H");
+
+// #############################################################################
+// 2. PREPARE STATIC LAYERS (ELEVATION)
+// #############################################################################
+
+// Get GLDAS projection information dynamically to match resolution
+var sample = gldas.first().select('Tair_f_inst');
+var coarseProj = sample.projection();
+
+// 1. Coarse Elevation (Matches GLDAS pixels)
+// Used to remove elevation effects from the coarse data
+var DEM_Coarse = nasadem
+  .reproject({crs: coarseProj, scale: coarseProj.nominalScale()})
+  .multiply(0.0065); // Lapse Rate (6.5 deg C per 1000m)
+
+// 2. Fine Elevation (Target 1km pixels)
+// Used to add elevation effects back at high resolution
+var DEM_Fine = nasadem
+  .reproject({crs: 'EPSG:4326', scale: 1000})
+  .multiply(0.0065); // Lapse Rate
+
+// #############################################################################
+// 3. CORE PROCESSING FUNCTIONS
+// #############################################################################
+
+/**
+ * Downscales a coarse temperature image to 1km using bicubic interpolation
+ * and lapse rate adjustment.
+ */
+var downscaleTemp = function(image, coarseDem, fineDem) {
+  // 1. Convert to Celsius
+  var tempC = image.subtract(273.15);
+  
+  // 2. Adjust to Sea Level (Remove coarse terrain effect)
+  var tempSL_Coarse = tempC.add(coarseDem);
+  
+  // 3. Spatial Interpolation (Bicubic smoothing)
+  var tempSL_Fine = tempSL_Coarse
+    .resample('bicubic')
+    .reproject({crs: 'EPSG:4326', scale: 1000});
+    
+  // 4. Adjust to Surface Height (Apply fine terrain effect)
+  var tempSurface_Fine = tempSL_Fine.subtract(fineDem);
+  
+  return tempSurface_Fine;
+};
+
+/**
+ * Processes a single day: extracts Max/Min, downscales, and formats bands.
+ */
+var processDay = function(d) {
+  var date = ee.Date(d);
+  var dayStart = date;
+  var dayEnd = date.advance(1, 'day');
+  var dateString = date.format('YYYYMMdd');
+  
+  // Create band names using server-side concatenation
+  var maxName = ee.String('Max_').cat(dateString);
+  var minName = ee.String('Min_').cat(dateString);
+  
+  // Filter GLDAS for this specific day
+  var dailyCol = gldas.filterDate(dayStart, dayEnd).select('Tair_f_inst');
+  
+  // Calculate Daily Stats (Coarse)
+  var tMax_Coarse = dailyCol.max();
+  var tMin_Coarse = dailyCol.min();
+  
+  // Downscale (New Method)
+  var tMax_Fine = downscaleTemp(tMax_Coarse, DEM_Coarse, DEM_Fine);
+  var tMin_Fine = downscaleTemp(tMin_Coarse, DEM_Coarse, DEM_Fine);
+  
+  // Prepare Output Image for this day
+  // Multiply by 100 and Convert to Int16 to save space
+  var dailyImg = tMax_Fine.multiply(100).toInt16().rename(maxName)
+    .addBands(tMin_Fine.multiply(100).toInt16().rename(minName));
+    
+  return dailyImg
+    .set('system:time_start', date.millis())
+    .clip(ROI);
+};
+
+/**
+ * Helper to clean band names after toBands()
+ * Removes the image ID prefix (e.g., "0_Max_20010101" -> "Max_20010101")
+ */
+var cleanBandNames = function(image) {
+  var bandNames = image.bandNames().map(function(b){
+    return ee.String(b).split('_').slice(-2).join('_'); 
+  });
+  return image.rename(bandNames);
+};
+
+// #############################################################################
+// 4. EXECUTION LOOP (YEAR & MONTH)
+// #############################################################################
+
+// We loop client-side by Year AND Month to break outputs into smaller chunks.
+
+for (var y = startYear; y <= endYear; y++) {
+  for (var m = 1; m <= 12; m++) {
+    
+    // 1. Define Time Range for this Month
+    var monthStart = ee.Date.fromYMD(y, m, 1);
+    var monthEnd = monthStart.advance(1, 'month');
+    
+    // FIX: Use standard JS to format the string instead of .getInfo()
+    // This avoids server calls inside the loop which cause "Please try again" errors.
+    var mStr = m < 10 ? '0' + m : '' + m;
+    var monthStr = y + '_' + mStr; 
+    
+    // Calculate number of days in this month
+    var nDays = monthEnd.difference(monthStart, 'day').round();
+    
+    // 2. Create list of daily dates for this month
+    var dayList = ee.List.sequence(0, nDays.subtract(1)).map(function(n) {
+      return monthStart.advance(n, 'day');
+    });
+    
+    // 3. Map processing over days
+    var dailyCollection = ee.ImageCollection.fromImages(
+      dayList.map(function(d) {
+        return processDay(d);
+      })
+    );
+    
+    // 4. Split into MAX and MIN collections
+    // We select bands based on their names to separate the datasets
+    var maxCollection = dailyCollection.select('Max_.*');
+    var minCollection = dailyCollection.select('Min_.*');
+    
+    // 5. Flatten to multi-band images and clean names
+    var maxMosaic = cleanBandNames(maxCollection.toBands());
+    var minMosaic = cleanBandNames(minCollection.toBands());
+    
+    // 6. Export MAX Temperature Task
+    Export.image.toDrive({
+      image: maxMosaic,
+      description: 'MaxTemp_1km_' + monthStr,
+      folder: 'outputs_max', // Optional: Separate folders
+      scale: 1000,
+      region: ROI,
+      maxPixels: 1e13,
+      crs: 'EPSG:4326',
+      fileFormat: 'GeoTIFF'
+    });
+    
+    // 7. Export MIN Temperature Task
+    Export.image.toDrive({
+      image: minMosaic,
+      description: 'MinTemp_1km_' + monthStr,
+      folder: 'outputs_min', // Optional: Separate folders
+      scale: 1000,
+      region: ROI,
+      maxPixels: 1e13,
+      crs: 'EPSG:4326',
+      fileFormat: 'GeoTIFF'
+    });
+  }
+}
+
+// #############################################################################
+// 5. VISUALIZATION (Preview 1 Day)
+// #############################################################################
+
+var checkDate = ee.Date.fromYMD(startYear, 1, 1);
+var preview = processDay(checkDate);
+var vis = {min: -1000, max: 4000, palette: ['blue', 'cyan', 'green', 'yellow', 'red']};
+
+Map.centerObject(ROI, 4);
+Map.addLayer(preview.select(0), vis, 'Preview Max Temp (x100)');
+print('Generated monthly export tasks for period: ' + startYear + ' - ' + endYear);
