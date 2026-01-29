@@ -1,2 +1,2 @@
 # Global_malaria_risk_manuscript
-GEE, IDL, and Python workflow for analyzing global malaria econiche shifts (2001–2024). Processes GLDAS and MODIS data to quantify trends in temperature, moisture, and land use exposure. Implements a hierarchical fuzzy logic framework to map emerging transmission suitability hotspots.
+GEE, IDL, and Python workflow for analyzing global malaria econiche shifts (2001–2024). Processes GLDAS and MODIS data to quantify trends in temperature, moisture, and land use exposure. Implements a hierarchical fuzzy logic framework to map emerging transmission suitability hotspots. The Excel file “Execution Sequence.xlsx” outlines the purpose of each script and the order in which they should be executed.
