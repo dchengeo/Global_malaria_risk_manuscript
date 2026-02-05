@@ -7,7 +7,7 @@ pro Global_malaria_risk_calculate_malaria_econiche
   
   data=fltarr(290, 110, 3)
   
-  scenarios = ['min','max','owa']
+  scenarios = ['min','max','wlc']
 
   for s = 0, n_elements(scenarios)-1 do begin
     

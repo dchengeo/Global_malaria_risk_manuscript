@@ -62,8 +62,8 @@ pro Global_malaria_risk_calculate_climatic_suitability
   ; Worst Case (Maximum of the 3 factors)
   worstcase = max(combo, dimension = 3)
 
-  ; OWA Case (Weighted Average: 25% Precip, 25% Veg, 50% Temp)
-  owacase = (pdata * 0.25) + (gdata * 0.25) + (tdata * 0.5)
+  ; WLC Case (Weighted Average: 25% Precip, 25% Veg, 50% Temp)
+  wlccase = (pdata * 0.25) + (gdata * 0.25) + (tdata * 0.5)
 
   ; --- Write Outputs ---
   print, "Saving outputs to ", outpath
@@ -76,9 +76,9 @@ pro Global_malaria_risk_calculate_climatic_suitability
   write_tiff, worstfile, worstcase, GEOTIFF=ref, /FLOAT
   print, "Saved: ", worstfile
 
-  owafile = outpath + 'climSuit_owa.tif'
-  write_tiff, owafile, owacase, GEOTIFF=ref, /FLOAT
-  print, "Saved: ", owafile
+  wlcfile = outpath + 'climSuit_wlc.tif'
+  write_tiff, wlcfile, wlccase, GEOTIFF=ref, /FLOAT
+  print, "Saved: ", wlcfile
 
   print, "Processing Complete."
 

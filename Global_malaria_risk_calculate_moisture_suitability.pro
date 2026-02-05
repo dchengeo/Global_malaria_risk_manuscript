@@ -60,9 +60,9 @@ pro Global_malaria_risk_calculate_moisture_suitability
   ; Worst Case (Maximum of the 2 factors)
   worstcase = max(combo, dimension = 3)
 
-  ; OWA Case (Mean/Average of the 2 factors)
+  ; WLC Case (Mean/Average of the 2 factors)
   ; Since we only have P and G (Moisture components), equal weighting is standard.
-  owacase = mean(combo, dimension = 3)
+  wlccase = mean(combo, dimension = 3)
 
   ; --- Write Outputs ---
   print, "Saving outputs to ", outpath
@@ -75,9 +75,9 @@ pro Global_malaria_risk_calculate_moisture_suitability
   write_tiff, worstfile, worstcase, GEOTIFF=ref, /FLOAT
   print, "Saved: ", worstfile
 
-  owafile = outpath + 'moistureSuit_owa.tif'
-  write_tiff, owafile, owacase, GEOTIFF=ref, /FLOAT
-  print, "Saved: ", owafile
+  wlcfile = outpath + 'moistureSuit_wlc.tif'
+  write_tiff, wlcfile, wlccase, GEOTIFF=ref, /FLOAT
+  print, "Saved: ", wlcfile
 
   print, "Processing Complete."
 

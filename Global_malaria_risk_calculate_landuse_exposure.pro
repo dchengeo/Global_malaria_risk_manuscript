@@ -60,7 +60,7 @@ pro Global_malaria_risk_calculate_landuse_exposure
   ; Worst Case (Maximum of the 2 factors)
   worstcase = max(combo, dimension = 3)
 
-  ; OWA/Average Case (Mean of the 2 factors)
+  ; WLC/Average Case (Mean of the 2 factors)
   avecase = mean(combo, dimension = 3)
 
   ; --- Write Outputs ---
@@ -74,7 +74,7 @@ pro Global_malaria_risk_calculate_landuse_exposure
   write_tiff, worstfile, worstcase, GEOTIFF=ref, /FLOAT
   print, "Saved: ", worstfile
 
-  avefile = outpath + 'LUexp_owa.tif'
+  avefile = outpath + 'LUexp_wlc.tif'
   write_tiff, avefile, avecase, GEOTIFF=ref, /FLOAT
   print, "Saved: ", avefile
 
